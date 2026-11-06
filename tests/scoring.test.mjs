@@ -28,19 +28,30 @@ test('all gates passing in remote mode is READY at 100 %', () => {
   assert.equal(readiness.stack_skipped, true);
 });
 
-test('local mode defers Sec1–Sec3: denominator 24', () => {
+test('local mode defers Sec1–Sec3 and R3: denominator 23', () => {
   const m = allPass('local');
   m.gates.Sec1 = 'fail';
+  m.gates.R3 = 'fail';
   const { twoprod } = compute(m);
-  assert.equal(twoprod.denominator, 24);
-  assert.deepEqual(twoprod.deferred, ['Sec1', 'Sec2', 'Sec3']);
+  assert.equal(twoprod.denominator, 23);
+  assert.deepEqual(twoprod.deferred, ['Sec1', 'Sec2', 'Sec3', 'R3']);
   assert.equal(twoprod.failed.length, 0);
+  assert.equal(twoprod.band, 'READY');
+});
+
+test('live mode still gates R3', () => {
+  const m = allPass();
+  m.gates.R3 = 'fail';
+  const { twoprod } = compute(m);
+  assert.equal(twoprod.denominator, 27);
+  assert.deepEqual(twoprod.failed, ['R3']);
+  assert.deepEqual(twoprod.deferred, []);
 });
 
 test('local mode accepts omitted deferred gates', () => {
   const m = allPass('local');
-  delete m.gates.Sec1; delete m.gates.Sec2; delete m.gates.Sec3;
-  assert.equal(compute(m).twoprod.denominator, 24);
+  delete m.gates.Sec1; delete m.gates.Sec2; delete m.gates.Sec3; delete m.gates.R3;
+  assert.equal(compute(m).twoprod.denominator, 23);
 });
 
 test('inconclusive gates leave numerator and denominator', () => {
