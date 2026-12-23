@@ -1,0 +1,6 @@
+interface:
+  display_name: "vibe2prod"
+  short_description: "Audit a website for production readiness and fix what it finds"
+  default_prompt: "Use $vibe2prod to check whether this website is ready to publish."
+policy:
+  allow_implicit_invocation: true

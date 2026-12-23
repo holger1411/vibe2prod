@@ -1,21 +1,10 @@
 # Category 3: SEO & Meta
 
-> Reference file of the vibe2prod skill. The shared rules it relies on — *Working rules*, *Shared measurement rules*, the *Static HTML rule*, the gate tables, and the scoring methods — live in `SKILL.md`.
+Gates V3, A3, S1–S6 by `scripts/page-audit.mjs`, conditions in [scoring.md](scoring.md). The score is the Lighthouse SEO score × 12.
 
-Run Lighthouse SEO audit and parse the HTML directly:
+- Open Graph tags, canonical, and description are read from the **raw HTML**. Link previews and many crawlers never run scripts, so tags added by JavaScript do not count.
+- Title length is read from the rendered page.
+- A single-page app often answers `/robots.txt` and `/sitemap.xml` with its app shell and status 200. That is not a sitemap, so S5 checks the content as well.
+- S5 follows `Sitemap:` lines in `robots.txt`, on the same site only.
 
-```bash
-lighthouse "$url" --output=json --output-path=./lh-seo.json --only-categories=seo --chrome-flags="--headless --no-sandbox"
-curl -sL "$url" -o page.html
-```
-
-Parse `page.html` and check for:
-- **Title tag**: present, reasonable length (30–60 chars)
-- **Meta description**: present, 50–160 chars (gate S2). 50–119 chars passes the gate but is reported **LOW** — search engines show ~120–160 chars, so a shorter description wastes snippet space
-- **OG tags**: `og:title`, `og:description`, `og:image`, `og:url`, `og:type` — all present?
-- **Twitter Cards**: `twitter:card`, `twitter:title`, `twitter:image` — all present?
-- **Canonical URL**: `<link rel="canonical">` present?
-- **Structured data**: Any JSON-LD / Schema.org markup?
-- **`lang` attribute**: Set on `<html>` tag?
-- **Sitemap**: Fetch `<url>/sitemap.xml` — exists and returns 200?
-- **Robots.txt**: Fetch `<url>/robots.txt` — exists and returns 200?
+**Hints without score or gate** (`seo_hints`): description under 120 characters, missing `og:url`, `og:type`, or `twitter:card`, no JSON-LD. Mention them briefly.

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  classifyJwt, findPublicSecretNames, looksLikeExposedFile, resolveSourceMap, scanText, sourceMapUrl,
+  chunkRefs, classifyJwt, findPublicSecretNames, inlineSourceMap, isEnvFile, looksLikeExposedFile, resolveSourceMap, scanText, sourceMapUrl,
 } from '../skills/vibe2prod/scripts/lib/secrets.mjs';
 
 // Key-shaped strings are assembled at runtime so the repository never contains a literal one.
@@ -76,4 +76,53 @@ test('source maps are only fetched from the script or page origin', () => {
   assert.equal(resolveSourceMap('http://169.254.169.254/latest/meta-data', 'https://cdn.test/app.js', page), null);
   assert.equal(resolveSourceMap('file:///etc/passwd', 'https://cdn.test/app.js', page), null);
   assert.equal(resolveSourceMap('http://[::1', 'https://cdn.test/app.js', page), null);
+});
+
+test('documentation stand-ins and longer identifiers are not secrets', () => {
+  const text = [
+    fake('sk_', 'live_', 'your_key_here'), fake('sk_', 'test_', 'xxxx'), 'const task_test_mode = 1; let disk_live_view = 2;',
+    fake('AKIA', 'IOSFODNN7', 'EXAMPLE'), fake('xo', 'xb-', 'your-token'),
+    'if (pem.indexOf("-----BEGIN PRIVATE KEY-----") !== 0) throw new TypeError()',
+  ].join('\n');
+  const r = scanText(text, 'docs.js');
+  assert.deepEqual(r.secrets, []);
+  assert.deepEqual(r.review.map((x) => x.pattern), ['aws-access-key']);
+});
+
+test('real key shapes are still caught', () => {
+  const body = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7';
+  const text = [
+    fake('sk_', 'live_', '51HqLyjWDarjtT1zdp7dc'), fake('xo', 'xb-', '123456789012-123456789012-AbCdEfGhIjKl'),
+    fake('AKIA', 'Z7Q2M4N8R6T1W3Y5'), `-----BEGIN PRIVATE KEY-----\n${body}`, `"-----BEGIN RSA PRIVATE KEY-----\\n${body}"`,
+  ].join('\n');
+  assert.deepEqual(scanText(text, 'app.js').secrets.map((x) => x.pattern).sort(), ['aws-access-key', 'private-key', 'private-key', 'slack', 'stripe-secret']);
+});
+
+test('an anon role from another issuer needs a look, undecodable tokens too', () => {
+  assert.equal(classifyJwt(jwt({ iss: 'https://auth.other.test', role: 'anon' })).verdict, 'review');
+  assert.equal(classifyJwt('eyJhbGciOi.eyJicm9rZW4.c2ln').verdict, 'review');
+});
+
+test('variables for keys that are public by design are not reported', () => {
+  const names = (t) => findPublicSecretNames(t, 'x').map((f) => f.name);
+  assert.deepEqual(names('NEXT_PUBLIC_FIREBASE_API_KEY VITE_GOOGLE_MAPS_API_KEY NEXT_PUBLIC_POSTHOG_API_KEY'), []);
+  assert.deepEqual(names('NEXT_PUBLIC_FIREBASE_PRIVATE_KEY VITE_OPENAI_API_KEY'), ['NEXT_PUBLIC_FIREBASE_PRIVATE_KEY', 'VITE_OPENAI_API_KEY']);
+});
+
+test('example env files are not leaks', () => {
+  assert.deepEqual(['.env', '.env.local', '.env.example', '.env.sample', '.environment'].map(isEnvFile), [true, true, false, false, false]);
+});
+
+test('source maps in block comments and data URLs are read', () => {
+  assert.equal(sourceMapUrl('x()\n/*# sourceMappingURL=app.js.map */', 'https://s.test/app.js'), 'https://s.test/app.js.map');
+  const map = Buffer.from(JSON.stringify({ sourcesContent: ['const a = 1;'] })).toString('base64');
+  assert.equal(inlineSourceMap(`x()\n//# sourceMappingURL=data:application/json;charset=utf-8;base64,${map}`), 'const a = 1;');
+});
+
+test('lazy chunks are followed on the page origin only', () => {
+  const refs = chunkRefs('import("./admin.js"); m=["assets/shop-1a.js","https://cdn.test/x.js"]', 'https://s.test/assets/index.js', 'https://s.test/');
+  assert.ok(refs.includes('https://s.test/assets/admin.js'));
+  assert.ok(refs.includes('https://s.test/assets/shop-1a.js'));
+  assert.ok(refs.every((r) => r.startsWith('https://s.test/')));
+  assert.deepEqual(chunkRefs('import("./a.js")', 'https://cdn.test/i.js', 'https://s.test/'), []);
 });

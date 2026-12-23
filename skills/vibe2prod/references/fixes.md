@@ -1,65 +1,61 @@
-# Phase 4: Apply Fixes
+# Applying fixes
 
-> Reference file of the vibe2prod skill. The shared rules it relies on — *Working rules*, *Shared measurement rules*, the *Static HTML rule*, the gate tables, and the scoring methods — live in `SKILL.md`.
+Input such as `Fix 1-5, 7`, `Fix all`, `Skip`, or "the first three and number 7" refers to the finding numbers in the report.
 
-Parse the user's input to determine which issues to fix. Accepted formats:
-- `"Fix 1-5, 7, 11"` → fix issues 1, 2, 3, 4, 5, 7, 11
-- `"Fix all"` → fix all issues
-- `"Skip"` → skip fixing, end the audit (unless user asks to re-test)
-- Natural language like `"fix the first three and number 7"` → interpret accordingly
+## Before you edit
 
-For each issue to fix:
+- Edit **source files**, never build output (`dist`, `build`, `out`, `.next`, `.output`). The next build overwrites it.
+- For a live URL, make sure this directory is that site's source. If not, write `fix-me.md` instead.
+- If the working tree has uncommitted changes, say so, so that the user can tell their work from yours.
+- Do not add dependencies without asking.
 
-**1. Auto-fixable** (you can modify source files directly):
-- Missing meta tags → add them to the HTML head
-- Missing alt texts → add descriptive alt text based on image context
-- Filename-style or generic-label alt text (`hero-2.jpg`, `image`, `logo`) → rewrite descriptively from the image's context; any other alt rewrite gets a diff and approval first
-- Image format conversion → convert using sharp/imagemin (respect 85% min quality, 90% default)
-- Add `loading="lazy"` / `fetchpriority="high"` attributes
-- Add `width`/`height` attributes to images
-- Add srcset for responsive images
-- Add `font-display: swap` to `@font-face` rules
-- Add preload hints for critical fonts
-- Fix heading hierarchy
-- Add `lang` attribute
-- Create basic sitemap.xml, robots.txt, manifest.json
-- Self-host Google Fonts (download and replace CDN references)
-- Add viewport meta tag
-- Add noscript fallback
-- Add `<meta name="theme-color">` (inferred from page background) and `color-scheme` on `<html>` for dark themes
-- Replace `transition: all` with the explicit property list (only when statically inferable from the hover/focus rules)
-- Add `autocomplete`, correct `type`, and `inputmode` to form inputs (show the diff — low-risk, but it changes browser behavior)
-- Restore focus rings: add a `:focus-visible` rule where `outline: none` stripped it (propose the CSS and wait for approval — it touches the design layer)
-- Convert fake JS navigation (`<div onClick>`-style) to real `<a href>` links (propose the diff and wait for approval — touches markup and JS behavior)
-- Add missing font weights/styles to the font loading (Google Fonts URL or `@font-face`) where the browser synthesizes fake bold/italic
-- Add `hyphens: auto` to justified body text (requires correct `lang`)
-- Generic link names (`click here`, `read more`) → propose a descriptive name and wait for approval; it is visible copy
-- `llms.txt`, internal 404 recovery links, and identity JSON-LD completion (Cat 11) → only on explicit request, never in `--ship`, and `sameAs` URLs always come from the user
-- Left-align centered long-form paragraphs (propose the diff and wait for approval — visible layout change)
-- **AI-slop fixes**: replace Lorem ipsum / placeholder headings with sensible drafts (and always ask the user to review), swap `example.com`/`yoursite.com` placeholders to real URLs (asking the user first), remove duplicate sections, fix hallucinated `og:url`, clear fake testimonial blocks.
+## Safe without asking
 
-**2. Manual fix** (cannot be auto-fixed, provide instructions):
-- Server configuration (security headers, compression, caching)
-- HTTPS setup
-- Cookie consent implementation (complex, varies by provider)
-- CDN configuration
-- Hosting-level redirects
+The whole list for `--ship`. Nothing visible changes, and the right value is known.
 
-For manual fixes, output clear step-by-step instructions specific to common setups (Vercel, Netlify, Cloudflare Pages, Apache, Nginx, Node.js).
+- Missing meta description, Open Graph tags, canonical, or `lang`, **if** the values follow from existing content. The canonical needs the real domain: ask if it is unknown.
+- `width` and `height` on images, `loading="lazy"` below the fold, `fetchpriority="high"` on the LCP image
+- `font-display: swap`, missing font weights or styles
+- `robots.txt`, `sitemap.xml`, manifest, `theme-color`, `color-scheme`
+- Viewport meta tag without a zoom lock
+- `autocomplete` and the right `type` on form fields
+- `transition: all` replaced by the properties that actually change, if the CSS shows them
+- `hyphens: auto` for justified text, a `prefers-reduced-motion` rule, `<noscript>`
+- Missing `alt`, or an `alt` that is a file name or "image", rewritten from the context. Decorative images get `alt=""`
+- Editor attributes and builder scripts, if they come from the source
 
-**Content-rewrite rule for AI-slop fixes:** Never silently replace user-visible copy. For any headline, body paragraph, testimonial, or CTA that you'd rewrite, propose the replacement, show a diff, and wait for approval. Missing alt text and placeholder `href="#"` fixes are exceptions — those can be auto-applied because the result is strictly better than the placeholder.
+## Only with a diff and approval
 
-After applying fixes, show a summary:
+- Any visible text: headlines, body copy, calls to action, testimonials, link names, 404 page, scaffold title
+- **Dead links and buttons.** Ask where they should lead. Do not turn `href="#"` into `href="#top"`: the link would still do nothing useful, and only the finding would disappear.
+- Placeholder URLs, email addresses, phone numbers, images: the user has the real ones
+- Invented testimonials: suggest removing them. Never write new ones
+- Layout: overflow, tap targets, font sizes, alignment, focus styles, reading order
+- Fake navigation turned into real links
+- Image conversion: ask which tool may be used, quality at least 85 %, default 90 %
+- Self-hosting fonts, removing duplicate sections, dependency updates
+
+## Not in the code
+
+**Leaked secret (V5):** first tell the user to revoke the key at the provider and create a new one. It was public and stays compromised. Then move its use to a server function and remove it from the client. Rewriting Git history is the user's decision.
+
+**Host settings** (security headers, HTTPS redirect, compression, caching): detect the host (`vercel.json`, `netlify.toml`, `_headers`, `wrangler.*`, nginx) and show the matching configuration. A CSP can break a page, so suggest `Content-Security-Policy-Report-Only` first.
+
+**Architecture** (server rendering, major upgrades): describe the options and stop.
+
+## After you edit
+
+1. Run the production build. If it fails, repair or undo the change that broke it. Never leave a broken build.
+2. Look at every page you changed.
+3. Summarise:
 
 ```
-### Fixes Applied
-
-✓ Issue 1: Converted hero.png to WebP (90% quality)
-✓ Issue 3: Added og:image meta tag
-✓ Issue 7: Added loading="lazy" to below-fold images
-✗ Issue 4: Cannot auto-fix — requires server configuration (see instructions above)
-
-Applied: 3 | Manual: 1 | Total: 4
+### Fixes applied
+✓ 1  Fixed width removed from nav.main-nav (src/components/Nav.astro)
+✓ 3  og:image added (src/layouts/Base.astro)
+✗ 4  Needs a host setting, see above
+– 6  Waiting for your decision: where should "Get started" lead?
+Build: passes
 ```
 
-Then suggest: **"Want me to run the audit again to see the improvements? Say `Test again`."**
+4. Offer the re-test. Only a re-test turns "changed" into "fixed".

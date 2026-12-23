@@ -1,54 +1,91 @@
-// Resolves the `playwright` package for the measurement scripts.
+// Resolves the npm packages the measurement scripts need and launches Chromium.
 //
-// The skill directory has no node_modules of its own, so look in this order:
-//   1. normal resolution (the script was installed next to a node_modules)
-//   2. $VIBE2PROD_RUNTIME, default ~/.cache/vibe2prod/runtime (the documented setup)
-//   3. the global npm root
-// Never the audited project's node_modules: that would run code from the repo under audit.
+// Lookup order:
+//   1. $VIBE2PROD_RUNTIME, default ~/.cache/vibe2prod/runtime (the documented setup)
+//   2. the global npm root
+// Never a node_modules above this file or the working directory: a project-level install puts the
+// skill inside the audited project, and resolving upwards would run code from the repo under audit.
 
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 export const RUNTIME_DIR = process.env.VIBE2PROD_RUNTIME || join(homedir(), '.cache', 'vibe2prod', 'runtime');
+export const PACKAGES = ['playwright', '@axe-core/playwright', 'lighthouse'];
 
-export const SETUP_HINT =
-  `playwright is not resolvable. Install the script runtime once:\n` +
-  `  npm install --prefix "${RUNTIME_DIR}" playwright\n` +
+export const INSTALL_HINT =
+  `Install the script runtime once:\n` +
+  `  npm install --prefix "${RUNTIME_DIR}" ${PACKAGES.join(' ')}\n` +
   `  "${join(RUNTIME_DIR, 'node_modules', '.bin', 'playwright')}" install chromium`;
 
-function tryRequire(base) {
-  try {
-    return createRequire(join(base, 'noop.js'))('playwright');
-  } catch {
-    return null;
-  }
+export const SANDBOX_HINT =
+  `Chromium is installed but could not start. This is usually the agent's command sandbox, which blocks ` +
+  `browsers, local ports, or network access. Do not reinstall anything: run the same command again with ` +
+  `permission to run outside the sandbox.`;
+
+// kind: "missing" (package or browser not installed) or "blocked" (installed, could not start)
+export class ToolingError extends Error {
+  constructor(kind, message) { super(message); this.kind = kind; }
 }
 
-export async function loadPlaywright() {
-  try {
-    return await import('playwright');
-  } catch {}
-  const bases = [RUNTIME_DIR];
-  try {
-    bases.push(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim().replace(/node_modules$/, ''));
-  } catch {}
-  for (const base of bases) {
-    const pw = tryRequire(base);
-    if (pw) return pw;
+let globalRoot;
+function bases() {
+  if (globalRoot === undefined) {
+    try {
+      globalRoot = execFileSync('npm', ['root', '-g'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().replace(/node_modules$/, '');
+    } catch { globalRoot = null; }
   }
-  console.error(SETUP_HINT);
-  process.exit(3);
+  return [RUNTIME_DIR, globalRoot].filter(Boolean);
 }
 
-// Exit code 3 = tooling missing → the caller marks the affected gates INCONCLUSIVE, never failed.
-export async function launchChromium() {
-  const { chromium } = await loadPlaywright();
+export function loadPackage(name) {
+  for (const base of bases()) {
+    const dir = join(base, 'node_modules', name);
+    if (!existsSync(dir)) continue;
+    try { return createRequire(join(base, 'noop.js'))(name); } catch {}
+  }
+  throw new ToolingError('missing', `${name} is not installed.\n${INSTALL_HINT}`);
+}
+
+export function lighthouseCli() {
+  for (const base of bases()) {
+    const cli = join(base, 'node_modules', 'lighthouse', 'cli', 'index.js');
+    if (existsSync(cli)) return cli;
+  }
+  throw new ToolingError('missing', `lighthouse is not installed.\n${INSTALL_HINT}`);
+}
+
+export function classifyLaunchError(message) {
+  return /Executable doesn't exist|playwright install/i.test(message) ? 'missing' : 'blocked';
+}
+
+export const launchChromium = async () => (await startChromium()).browser;
+
+export async function startChromium() {
+  const { chromium } = loadPackage('playwright');
   try {
-    return await chromium.launch({ headless: true });
+    // Playwright switches Chromium's own sandbox off by default. Audited pages are untrusted, so it
+    // stays on, except for root and for systems that do not allow it (some Linux containers).
+    if (process.getuid?.() !== 0) {
+      try {
+        return { browser: await chromium.launch({ headless: true, chromiumSandbox: true }), sandboxed: true };
+      } catch (err) {
+        if (!/sandbox/i.test(err.message) || process.platform !== 'linux') throw err;
+      }
+    }
+    return { browser: await chromium.launch({ headless: true, chromiumSandbox: false }), sandboxed: false };
   } catch (err) {
-    console.error(`chromium failed to launch: ${err.message.split('\n')[0]}\n${SETUP_HINT}`);
-    process.exit(3);
+    const kind = classifyLaunchError(err.message);
+    throw new ToolingError(kind, `chromium failed to launch: ${err.message.split('\n')[0]}\n${kind === 'missing' ? INSTALL_HINT : SANDBOX_HINT}`);
   }
+}
+
+// Exit 3 = tooling missing or blocked → the affected gates are INCONCLUSIVE, never failed.
+export function runMain(main) {
+  main().catch((err) => {
+    console.error(err instanceof ToolingError ? err.message : err.stack);
+    process.exit(err instanceof ToolingError ? 3 : 1);
+  });
 }

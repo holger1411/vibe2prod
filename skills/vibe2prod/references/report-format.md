@@ -1,109 +1,98 @@
-# Report rendering and format
+# Report format
 
-> Reference file of the vibe2prod skill. The shared rules it relies on — *Working rules*, *Shared measurement rules*, the *Static HTML rule*, the gate tables, and the scoring methods — live in `SKILL.md`.
+Everything comes from the output of `gates.mjs` (also saved as `<run>/verdict.json`). Copy numbers, do not recompute them.
 
-## Report Rendering — Finding Format
+## A finding
 
-Every finding is rendered in **four lines**, always in this order. This dual-audience format lets vibe-coders stop reading after line 2 and pros skip straight to lines 3–4:
+Four lines:
 
-1. **Headline line** — traffic-light emoji + plain-language what's wrong + category tag. Example: `🔴 Site feels slow [Performance]`
-2. **Impact line** (plain language, what this means for the user/visitor). Example: `Your hero image takes 3.2 s to appear. Visitors typically bounce around 3 s.` *Suppressed in `--pro` mode.*
-3. **Technical line** — technical term, exact measurement, threshold, and a reference URL. Example: `LCP 3.2 s (Core Web Vitals "Poor", target < 2.5 s). LCP element: <img class="hero"> 890 KB, no fetchpriority="high", no Brotli. Ref: https://web.dev/lcp`
-4. **Fix line** — concrete action + point value on success. Example: `→ Add fetchpriority="high" to hero img, enable Brotli at hosting layer. Fix → +5.7 pts`
-
-Example rendering of a single issue (default mode):
+1. **Headline:** colour, plain words, category. 🔴 failed veto or gate, CRITICAL, HIGH · 🟡 MEDIUM, and Lighthouse findings without a severity · ⚪ LOW
+2. **Impact:** what it means for visitors or the owner. Left out with `--pro`.
+3. **Technical:** measurement, threshold, element, reference.
+4. **Fix:** concrete action, then the gate it flips and its points, if any.
 
 ```
-🟡 Site breaks on small phones [Responsiveness]
-On iPhone SE (320 px wide), your header extends 40 px past the screen edge — visitors have to scroll sideways to see your menu.
-Horizontal overflow at xs breakpoint: documentElement.scrollWidth = 360 px, clientWidth = 320 px (diff +40 px). Offending element: <nav class="main-nav"> with fixed width: 360px. WCAG 1.4.10 Reflow. Ref: https://www.w3.org/WAI/WCAG22/Understanding/reflow
-→ Replace fixed width on .main-nav with max-width: 100%; overflow-x: hidden is not a fix — it hides the problem. Fix → +1.4 pts
+🔴 Page can be pushed sideways on small phones [Responsiveness]
+Visitors with a small phone have to swipe sideways to reach your menu.
+Resp1: scrollWidth 360 px at a 320 px viewport. Offender: nav.main-nav, fixed width 360 px. WCAG 1.4.10
+→ Replace the fixed width with max-width: 100%. Flips Resp1, +1.5 pts
 ```
 
-Same issue in `--pro` mode (line 2 dropped):
+- **One finding per cause.** A gate and a check often report the same thing (AI2 and `aislop/placeholder-urls`, Resp1 and `responsiveness/horizontal-overflow`). Merge them into one finding.
+- **Points** only where `points` has a value. Performance findings have none, and neither do gates without a scored check: write what gate they flip.
+- **Gate passed, Lighthouse complains:** a gate can be narrower than the Lighthouse audit of the same name. S4 only asks whether a canonical link exists, Lighthouse also checks that it is valid. Say so in the technical line.
+- **Impact lines** state what was measured. No invented statistics ("53 % of visitors leave").
+
+## The report
 
 ```
-🟡 Horizontal overflow at xs [Responsiveness]
-Horizontal overflow at xs breakpoint: documentElement.scrollWidth = 360 px, clientWidth = 320 px (diff +40 px). Offending element: <nav class="main-nav"> with fixed width: 360px. WCAG 1.4.10 Reflow. Ref: https://www.w3.org/WAI/WCAG22/Understanding/reflow
-→ Replace fixed width on .main-nav with max-width: 100%. Fix → +1.4 pts
-```
+## vibe2prod: <url or "local project">
+Mode: <remote | local> · <date> · vibe2prod <skill_version>
 
-## Report Format
+### 2Prod: 🟡 NOT YET, 81.5 % (22 of 27 gates)
+Failed: <id and short name, …>
+<every line from twoprod.notes. When the band is lower than the percentage suggests, the reason comes first>
 
-The report has six top-level sections in this order. **2Prod is the headline** — printed first, before the Readiness Score. Numbering of individual findings is **global** (1..N across the whole report) so the user can say "Fix 3, 7, 12" unambiguously. Each finding uses the four-line format from *Report Rendering* above.
+### Readiness Score: 74/100 🟠 Functional, needs work
+<one sentence: what pulls it down most>
 
-```
-## vibe2prod audit: <url>
-Mode: <remote | local-project> | Date: <today's date>
+Performance 13.2/17.3 · Accessibility 15.9/17.3 · … (readiness.categories / readiness.caps)
 
-### 2Prod: <color emoji> <band label> — <pct>% (<passed>/<denominator> gates passed)
-# denominator = 27 (remote) or 23 (local-project, Sec1–Sec3 and R3 deferred), minus any inconclusive gates
-Failed gates: <comma-separated list of failed gate IDs>
-
-# If any veto failed, replace the line above with:
-### 2Prod: 🔴 BLOCKED — veto failed: <V-id> (<short veto description>)
-# Do not show a percentage when blocked by veto.
-
-### Readiness Score: <0–100> <band emoji> "<band label>"
-<one-sentence TL;DR — what the score is being pulled down by, in plain language>
-
-### Category scores (technical summary for pros)
-Performance <n>/17 | Accessibility <n>/17 | Responsiveness <n>/17 | Security <n>/12 | SEO & Meta <n>/12 | AI-Slop <n>/8 | Robustness <n>/7 | Assets <n>/5 | HTML Quality <n>/3 | Stack Freshness <n>/2
-
-### Issues by impact
+### Findings
 
 #### Speed
- 1. 🔴 <headline> [<category>]
-    <plain-language impact sentence>           ← suppressed in --pro
-    <technical detail + metric + ref URL>
-    → <fix> Fix → +<n.n> pts
-
- 2. ...
+1. …
 
 #### Responsiveness
- 3. ...
+2. …
 
-#### Findability
-...
+### Not measured
+<gate or check: reason>. Leave out when everything was measured.
 
-#### Security & Trust
-...
+### Notes
+<notices worth knowing, at most five>
 
-#### Polish
-...
-
-### Design-tell note
-# Only rendered when ≥ 2 design-tell signals were detected (see Cat 8). Informational — no severity, no points, no fix item.
-ℹ️ <n> of 6 common AI-default styling patterns detected: <comma-separated list>.
-None of these is wrong — the site is not penalized for them. They only matter if standing out
-visually is a goal for this site. Ask me to propose alternatives if you'd like to differentiate.
-
-### Agent readiness (Cat 11)
-# Always rendered. Report-only — no severity, no points, no effect on 2Prod or the Readiness Score.
-<AR1–AR7 block from Category 11, plus the neutral AI-crawler line, plus the optional
- Lighthouse agentic-browsing block when the installed Lighthouse is ≥ 13.3>
-
-### Technical Appendix
-
-#### Responsiveness matrix (Cat 9)
-<full matrix from Category 9 — xs/sm/md/lg/xl columns>
-
-#### Stack Freshness table (Cat 10)
-<full table from Category 10 — packages, installed, latest, severity>
-
-#### Raw tool outputs
-Lighthouse (perf, median of 3): .vibe2prod/artifacts/<run-id>/lh-perf-median.json
-Lighthouse (a11y, SEO):         .vibe2prod/artifacts/<run-id>/lh-a11y.json, lh-seo.json
-Lighthouse (agentic-browsing):  .vibe2prod/artifacts/<run-id>/lh-agentic.json   # only when LH ≥ 13.3
-axe-core report:                .vibe2prod/artifacts/<run-id>/axe-report.json
-W3C validation:                 .vibe2prod/artifacts/<run-id>/w3c-report.json
-Responsiveness screenshots:     .vibe2prod/artifacts/<run-id>/responsive/{xs,sm,md,lg,xl,xxl}.png
-Run journal:                    .vibe2prod/runs.jsonl
+### Details
+<responsiveness matrix, Cat 9> · <stack table, Cat 10, local only>
+Raw results: <run>/ · Screenshots: <run>/responsive/
 ```
 
-Groups with no findings are **omitted** from the "Issues by impact" block — if the site has no Findability issues, skip the whole `#### Findability` subsection rather than printing "no issues".
+Variants of the headline:
 
-After the report, prompt the user:
-> "Which issues should I fix? You can say `Fix 1-5, 7`, `Fix all`, `Skip`, or `Export fix-me.md` to hand the remaining work to another coding agent."
+- Failed veto: `### 2Prod: 🔴 BLOCKED, <V-id> <what failed>`, without a percentage. The gate results follow as usual.
+- `INCOMPLETE`: `### 2Prod: ⚪ INCOMPLETE, only <n> of <m> gates measured`. No percentage and no guess. Say how to get the rest measured.
+- Local: "Local 2Prod (code-only)", plus the deferred gates.
+- `readiness.total` is `null`: "not enough measured", no number.
 
-In `--ship` mode, do not prompt — proceed directly to auto-fixing the eligible subset.
+## Impact groups
+
+| Group | Contents |
+|---|---|
+| Speed | Cat 1, compression and caching |
+| Responsiveness | Cat 9, text zoom |
+| Findability | Cat 3, Cat 4, `hallucinated-meta` |
+| Security & Trust | Cat 5, V1, V2, V5, leaked secrets, console errors, 404, vulnerabilities, integrity |
+| Trustworthy content | Cat 8: placeholder text, URLs and images, dead controls, fake navigation, invented testimonials |
+| Polish | everything else |
+
+Order inside a group: vetos, gates, then severity and points. Skip empty groups. With more than about 20 findings, list the LOW ones in one line each.
+
+## Extra blocks
+
+**Agent readiness** (only with `--agents`): one line per AR item from Cat 11, headed "Report-only, not part of 2Prod or the score".
+
+**Design note** (only with `--design` and two or more signs):
+
+> ℹ️ <n> of 6 common AI-default styling patterns: <list>. None of them is wrong and the score is not affected. They only matter if the site is meant to stand out.
+
+## Before and after
+
+From `previous`:
+
+```
+### Compared with run <id>
+2Prod: 🟡 NOT YET 81.5 % → 🟢 READY 96.3 %
+Fixed: S2, A2 · New: none · Not measured this time: H1
+Readiness Score: 74 → 88
+Checks fixed: … · Checks new: …
+```

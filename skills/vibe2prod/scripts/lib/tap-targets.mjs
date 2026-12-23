@@ -4,6 +4,7 @@
 // target = { i, selector, x, y, w, h, hidden: null | reason, inline: bool, related: [i, ...] }
 //   hidden  — reason from the shared visually-hidden rule, or null
 //   inline  — inside a sentence (WCAG 2.5.8 Inline exception)
+//   ua      — native checkbox/radio at its default size (WCAG 2.5.8 User Agent Control exception)
 //   related — indices of targets that contain or are contained by this one
 
 const MIN_AA = 24;
@@ -22,7 +23,8 @@ export function evaluateTapTargets(targets) {
   const visible = targets.filter((t) => !t.hidden);
   const undersized = visible.filter((t) => t.w < MIN_AA || t.h < MIN_AA);
   const inlineExcluded = undersized.filter((t) => t.inline);
-  const candidates = undersized.filter((t) => !t.inline);
+  const uaExcluded = undersized.filter((t) => !t.inline && t.ua);
+  const candidates = undersized.filter((t) => !t.inline && !t.ua);
 
   // Spacing exception: a 24 px circle on the target's centre may not intersect another
   // target's box, nor another undersized target's circle.
@@ -41,7 +43,7 @@ export function evaluateTapTargets(targets) {
     if (hitsBox || hitsCircle) failing.push(t); else spacingExcluded.push(t);
   }
 
-  const aaaSet = visible.filter((t) => !t.inline);
+  const aaaSet = visible.filter((t) => !t.inline && !t.ua);
   const aaaPassing = aaaSet.filter((t) => t.w >= MIN_AAA && t.h >= MIN_AAA).length;
 
   const hiddenByReason = {};
@@ -52,6 +54,7 @@ export function evaluateTapTargets(targets) {
     excluded: {
       visually_hidden: hiddenByReason,
       inline: inlineExcluded.length,
+      user_agent_control: uaExcluded.length,
       spacing: spacingExcluded.length,
     },
     undersized_raw: undersized.length,

@@ -43,3 +43,9 @@ test('AAA percentage covers the non-inline visible set', () => {
   assert.equal(r.aaa.eligible, 2);
   assert.equal(r.aaa.pct, 50);
 });
+
+test('native checkboxes at their default size are the browser\'s business', () => {
+  const r = evaluateTapTargets([target(100, 100, 13, 13, { ua: true }), target(100, 118, 13, 13, { ua: true })]);
+  assert.equal(r.eligible_failing, 0);
+  assert.equal(r.excluded.user_agent_control, 2);
+});
