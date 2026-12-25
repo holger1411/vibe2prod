@@ -25,11 +25,14 @@ export async function guardNetwork(auditedUrl) {
 // Tells a dead third-party host apart from a machine without internet access.
 export const isOnline = () => lookup('registry.npmjs.org').then(() => true, () => false);
 
+// Follows the redirects of the audited URL before a browser does.
+export const redirectsToPrivate = async (url) => publicOnly && (await request(url)).error === 'PRIVATE_ADDRESS';
+
 export const publicAuditOnly = () => publicOnly;
 
 export const leavesPublicWeb = async (url) => publicOnly && /^https?:/.test(url) && resolvesPrivate(new URL(url).hostname);
 
-export async function request(url, { method = 'GET', headers = {}, body, timeout = 15000, redirect = 'follow' } = {}) {
+export async function request(url, { method = 'GET', headers = {}, body, timeout = 15000, redirect = 'follow', maxBytes = MAX_BYTES } = {}) {
   const signal = AbortSignal.timeout(timeout);
   const failed = (error) => ({ status: null, url, headers: new Headers(), body: '', bytes: 0, error });
   let current = url;
@@ -49,8 +52,16 @@ export async function request(url, { method = 'GET', headers = {}, body, timeout
         current = next.href;
         continue;
       }
-      if (options.method !== 'HEAD' && Number(res.headers.get('content-length') ?? 0) > MAX_BYTES) { await res.body?.cancel(); return failed('TOO_LARGE'); }
-      const buf = Buffer.from(await res.arrayBuffer());
+      if (options.method !== 'HEAD' && Number(res.headers.get('content-length') ?? 0) > maxBytes) { await res.body?.cancel(); return failed('TOO_LARGE'); }
+      // Counted while reading: the announced length may be missing, wrong, or that of compressed data.
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of res.body ?? []) {
+        size += chunk.length;
+        if (size > maxBytes) return failed('TOO_LARGE');
+        chunks.push(chunk);
+      }
+      const buf = Buffer.concat(chunks);
       return { status: res.status, url: current, headers: res.headers, body: buf.toString('utf8'), bytes: buf.length, error: null };
     }
     return failed('TOO_MANY_REDIRECTS');

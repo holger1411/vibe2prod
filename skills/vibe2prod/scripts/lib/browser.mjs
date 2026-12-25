@@ -1,6 +1,6 @@
 // Shared page handling for the browser-based measurements.
 import { installHelpers } from './dom-helpers.mjs';
-import { isPrivateHost, leavesPublicWeb, publicAuditOnly, request } from './http.mjs';
+import { leavesPublicWeb, publicAuditOnly, redirectsToPrivate } from './http.mjs';
 import { isBotWall } from './page-rules.mjs';
 
 export async function newPage(browser, options = {}) {
@@ -8,7 +8,11 @@ export async function newPage(browser, options = {}) {
   // Before any script of the page runs, so the page cannot supply its own helpers.
   await context.addInitScript(installHelpers);
   // The page of a public site has no business on this machine or in its network.
-  if (publicAuditOnly()) await context.route((u) => /^https?:$/.test(u.protocol) && isPrivateHost(u.hostname), (route) => route.abort());
+  if (publicAuditOnly()) {
+    const known = new Map();
+    const refused = (url) => { const { host } = new URL(url); if (!known.has(host)) known.set(host, leavesPublicWeb(url)); return known.get(host); };
+    await context.route(/^https?:/, async (route) => { await (await refused(route.request().url()) ? route.abort() : route.continue()).catch(() => {}); });
+  }
   return { context, page: await context.newPage() };
 }
 
@@ -16,7 +20,7 @@ export async function newPage(browser, options = {}) {
 export async function visit(page, url) {
   // The browser follows redirects by itself, so the chain is checked before it starts.
   const refused = 'the page redirects to a private network address';
-  if (publicAuditOnly() && (await request(url)).error === 'PRIVATE_ADDRESS') return { status: null, landed: url, blocked: refused };
+  if (await redirectsToPrivate(url)) return { status: null, landed: url, blocked: refused };
   const response = await page.goto(url, { waitUntil: 'load', timeout: 45000 });
   const status = response?.status() ?? null;
   const landed = response?.url() ?? url; // after redirects

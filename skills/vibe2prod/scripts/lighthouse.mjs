@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { emit, parseArgs, requireUrl } from './lib/cli.mjs';
-import { getJson, redactUrl } from './lib/http.mjs';
+import { getJson, guardNetwork, leavesPublicWeb, redactUrl, redirectsToPrivate } from './lib/http.mjs';
 import { judgePerformance, median, scoreShares } from './lib/lighthouse-rules.mjs';
 import { killTree } from './lib/processes.mjs';
 import { classifyLaunchError, startChromium, lighthouseCli, loadPackage, runMain } from './lib/runtime.mjs';
@@ -43,6 +43,8 @@ function runOnce(cli, url, categories, file, env, sandboxed) {
 async function main() {
   const opts = parseArgs(process.argv.slice(2), { values: ['--out', '--mode'], flags: ['--agents'] });
   const url = requireUrl(opts._[0], 'usage: node lighthouse.mjs <url> [--out <run-dir>] [--mode remote|local] [--agents]');
+  await guardNetwork(url);
+  if (await redirectsToPrivate(url)) throw new Error('not measured: the page redirects to a private network address');
   const cli = lighthouseCli();
   // Fail early and with the right hint when the browser cannot start here.
   const { browser, sandboxed } = await startChromium();
@@ -64,6 +66,8 @@ async function main() {
         errors.push(`run ${i + 1}, attempt ${a + 1}: ${result.error.replace(/https?:\/\/\S+/g, redactUrl)}`);
         if (classifyLaunchError(result.error) === 'missing') break;
       }
+      // A script can still move the page elsewhere. Nothing from there may reach the report.
+      if (result.lhr && await leavesPublicWeb(result.lhr.finalDisplayedUrl ?? url)) throw new Error('not measured: the page redirects to a private network address');
       if (result.error) break; // fewer than three good runs is no median
       runs.push(result.values);
       if (i === 0) first = result.lhr;

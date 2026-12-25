@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import * as page from '../skills/vibe2prod/scripts/lib/page-rules.mjs';
 import { guardNetwork, isPrivateHost, redactUrl, request } from '../skills/vibe2prod/scripts/lib/http.mjs';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compareRuns, journalHome, newRunDir, pruneRuns } from '../skills/vibe2prod/scripts/lib/journal.mjs';
@@ -290,4 +292,14 @@ test('static server: sub-path builds are recognised', () => {
 
 test('stand-ins from the secret scan are no open questions', () => {
   assert.deepEqual(pendingReview({ secrets: { review: [{ pattern: 'stripe-test-secret' }] }, page: { review: { 'aislop/placeholder-text': { question: '?' } } } }), { 'aislop/placeholder-text': { question: '?' } });
+});
+
+test('responses are cut off by their real size, not the announced one', async () => {
+  const server = createServer((_, res) => { res.writeHead(200, { 'content-encoding': 'gzip' }); res.end(gzipSync(Buffer.alloc(500000))); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  try {
+    assert.equal((await request(url, { maxBytes: 100000 })).error, 'TOO_LARGE');
+    assert.equal((await request(url)).bytes, 500000);
+  } finally { server.closeAllConnections(); server.close(); }
 });
